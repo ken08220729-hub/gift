@@ -127,6 +127,16 @@ input:focus{outline:none;border-color:var(--fg)}
 .stage-cap.opened .t{transform:translate(-30px,-30px) rotate(-30deg)}
 .stage-cap.opened .b{transform:translate(18px,10px) rotate(12deg)}
 .stage-cap.opened .cap::after{opacity:0}
+/* 特殊獎勵：飄動的彩色光 */
+@keyframes rbspin{to{transform:rotate(360deg)}}
+@keyframes rbdrift{0%,100%{translate:-8px 5px;scale:1}50%{translate:8px -7px;scale:1.1}}
+@keyframes rbhue{to{filter:hue-rotate(360deg)}}
+.rb .stage-cap::before{inset:-28px;background:conic-gradient(#ff5f6d,#ffc371,#f9f871,#6bff95,#5ee7ff,#8f7bff,#ff6bd6,#ff5f6d);filter:blur(16px);-webkit-mask:radial-gradient(circle,#000 34%,transparent 72%);mask:radial-gradient(circle,#000 34%,transparent 72%);animation:rbspin 5s linear infinite,rbdrift 3s ease-in-out infinite}
+.rb .stage-cap::after{content:"";position:absolute;inset:-14px;opacity:0;transition:opacity .5s;pointer-events:none;
+  background:radial-gradient(circle at 18% 30%,#ff6bd6 0 5px,transparent 6px),radial-gradient(circle at 84% 24%,#5ee7ff 0 4px,transparent 5px),radial-gradient(circle at 74% 82%,#f9f871 0 5px,transparent 6px),radial-gradient(circle at 22% 80%,#6bff95 0 4px,transparent 5px);animation:rbdrift 2.4s ease-in-out infinite reverse}
+.rb .stage-cap.opened::after{opacity:1}
+.wv{display:inline-block;color:hsl(calc(var(--i) * 40) 100% 68%);animation:rbhue 3.2s linear infinite}
+@media (prefers-reduced-motion:reduce){.rb .stage-cap::before,.rb .stage-cap::after,.wv{animation:none}}
 .reward{display:flex;flex-direction:column;align-items:center;gap:8px;width:100%}
 .eyebrow{margin:0;font-size:.85rem;font-weight:700;letter-spacing:.14em;color:var(--tc)}
 .reward h2{margin:0;font-size:1.6rem;font-weight:900;line-height:1.3;text-wrap:balance;overflow-wrap:anywhere;color:var(--tc);text-shadow:-2px -2px 0 #000,0 -2px 0 #000,2px -2px 0 #000,-2px 0 0 #000,2px 0 0 #000,-2px 2px 0 #000,0 2px 0 #000,2px 2px 0 #000,0 0 18px var(--glow)}
@@ -146,6 +156,7 @@ input:focus{outline:none;border-color:var(--fg)}
 .tag.special{background:#8a4fd6;color:#fff}
 .tag.second{background:#2f7fe0;color:#fff}
 .tag.common{background:#fff;color:#17262f;border-color:var(--line)}
+.tag.bonus{background:linear-gradient(90deg,#ff5f6d,#ffc371,#6bff95,#5ee7ff,#8f7bff,#ff6bd6);color:#14202b}
 .nm{overflow-wrap:anywhere;font-weight:500}
 .list time{font-size:.8rem;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
 .pager{width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:.85rem;color:var(--muted);font-variant-numeric:tabular-nums}
@@ -284,8 +295,11 @@ const TIERS = {
   jackpot: { label: '頭獎', color: '#ffd45c', glow: 'rgba(255,200,61,.7)' },
   special: { label: '特獎', color: '#c9a0ff', glow: 'rgba(167,106,255,.65)' },
   second: { label: '二獎', color: '#6db4ff', glow: 'rgba(80,150,255,.6)' },
-  common: { label: '普獎', color: '#ffffff', glow: 'rgba(255,255,255,.55)' }
+  common: { label: '普獎', color: '#ffffff', glow: 'rgba(255,255,255,.55)' },
+  bonus: { label: '特殊獎勵', color: '#ffffff', glow: 'rgba(255,255,255,.55)' } // 畫面上改用飄動的彩光
 };
+// 特殊獎勵：每位玩家的下一抽一定拿到（不從機內扭蛋裡扣），打開後另外加 1 個一般代幣
+const BONUS = { k: 'bonus', name: '繼光香香雞免費兌換券', desc: '另外送你 1 個一般代幣' };
 const PRIZES = [
   { k: 'jackpot', n: 1, name: '18000購物金' },
   { k: 'special', n: 1, name: '任選3個化妝品' },
@@ -462,7 +476,7 @@ function run() { if (!rafId) { last = performance.now(); rafId = requestAnimatio
 /* ===== 儲存（db：每人一份錢包、全站共用的已兌換紀錄） ===== */
 const LS = 'gacha-wallet-v1', LSP = 'gacha-pool-v1', LSU = 'gacha-used-v1';
 let db = null, uid = null, walletRef = null, poolRef = null;
-let wallet = { tokens: 0, special: 0, seen: false, pending: null, history: [], n: 0, hit: false };
+let wallet = { tokens: 0, special: 0, seen: false, pending: null, history: [], n: 0, hit: false, bonusGot: false };
 let ready = false, busy = false, redeeming = false;
 
 const norm = d => {
@@ -477,7 +491,8 @@ const norm = d => {
     history,
     // 保底用：一般代幣已抽幾次、其中有沒有中過頭獎／特獎；舊存檔沒有這兩個欄位，就先用抽獎記錄估算
     n: Number.isFinite(d.n) ? Math.min(PITY, Math.max(0, d.n)) : Math.min(PITY, history.length),
-    hit: typeof d.hit === 'boolean' ? d.hit : history.some(r => r.k === 'jackpot' || r.k === 'special')
+    hit: typeof d.hit === 'boolean' ? d.hit : history.some(r => r.k === 'jackpot' || r.k === 'special'),
+    bonusGot: d.bonusGot === true // 每位玩家的下一抽一定是特殊獎勵，領過就不再出現
   };
 };
 
@@ -704,17 +719,18 @@ function answer(v) {
 async function pull() {
   if (!ready || busy) return;
   if (wallet.pending) { say('先打開掉出來的扭蛋吧', 'warn'); nudge(trayCap); return; }
-  if (balls.length < 1) { say('扭蛋機已經空了', 'warn'); return; }
+  const bonus = !wallet.bonusGot;
+  if (balls.length < 1 && !bonus) { say('扭蛋機已經空了', 'warn'); return; }
   if (wallet.tokens < 1 && wallet.special < 1) { say('沒有代幣了，請先在下方輸入兌換碼', 'warn'); nudge(input); return; }
   busy = true;
   let useSpecial = false;
-  if (wallet.special > 0) {
+  if (wallet.special > 0 && !(bonus && wallet.tokens > 0)) { // 特殊獎勵這一抽不看機率，有一般代幣就直接用一般代幣
     const pick = await askToken();
     if (!pick) { busy = false; return; }
     useSpecial = pick === 'special';
   }
-  const prevN = wallet.n, prevHit = wallet.hit;
-  const taken = await poolTake(useSpecial, !useSpecial && prevN === PITY - 1 && !prevHit);
+  const prevN = wallet.n, prevHit = wallet.hit, before = balls.length;
+  const taken = bonus ? { bonus: true } : await poolTake(useSpecial, !useSpecial && prevN === PITY - 1 && !prevHit);
   if (taken.err) {
     busy = false;
     if (taken.err === 'empty') { fitBalls(0); draw(); updateLeft(); say('扭蛋機已經空了', 'warn'); }
@@ -722,11 +738,12 @@ async function pull() {
     else say('無法連上扭蛋機，請再試一次', 'err');
     return;
   }
-  fitBalls(taken.left + 1);
+  if (bonus) fitBalls(Math.max(1, before)); else fitBalls(taken.left + 1);
   const color = Math.floor(Math.random() * COLORS.length);
   if (useSpecial) wallet.special -= 1; else wallet.tokens -= 1;
-  if (!useSpecial) { wallet.n = Math.min(PITY, prevN + 1); wallet.hit = prevHit || TOP_IDS.includes(taken.i); }
-  const prize = PRIZES[taken.i];
+  if (bonus) wallet.bonusGot = true; // 特殊獎勵不算進保底的抽數
+  else if (!useSpecial) { wallet.n = Math.min(PITY, prevN + 1); wallet.hit = prevHit || TOP_IDS.includes(taken.i); }
+  const prize = bonus ? BONUS : PRIZES[taken.i];
   wallet.pending = { c: color, t: Date.now(), reward: { k: prize.k, name: prize.name, desc: prize.desc || '' } };
   render();
   let failed = false;
@@ -742,14 +759,15 @@ async function pull() {
   machine.classList.remove('shaking');
   if (failed) {
     if (useSpecial) wallet.special += 1; else wallet.tokens += 1;
-    wallet.n = prevN; wallet.hit = prevHit; wallet.pending = null; render();
-    await poolReturn(taken.i);
+    wallet.n = prevN; wallet.hit = prevHit; wallet.pending = null;
+    if (bonus) { wallet.bonusGot = false; fitBalls(before); } else await poolReturn(taken.i);
+    render();
     updateLeft();
     say('無法儲存抽獎結果，代幣已退回，請再試一次', 'err');
     busy = false;
     return;
   }
-  onExit = () => { updateLeft(); showTrayCap(true); busy = false; say('扭蛋掉出來了，點一下打開', 'ok'); };
+  onExit = () => { if (bonus) fitBalls(before); updateLeft(); showTrayCap(true); busy = false; say('扭蛋掉出來了，點一下打開', 'ok'); };
   releaseBall(color);
   run();
 }
@@ -780,15 +798,30 @@ async function redeem(raw) {
   say('兌換成功，獲得 ' + (ns ? ns + ' 個特殊代幣' : nt + ' 個代幣'), 'ok');
 }
 
+// 特殊獎勵的字：每個字各自彩色，顏色會慢慢流動（字的位置不動）
+function setText(el, text, fancy) {
+  el.textContent = '';
+  if (!fancy) { el.textContent = text; el.removeAttribute('aria-label'); return; }
+  el.setAttribute('aria-label', text);
+  [...text].forEach((ch, i) => {
+    if (ch === ' ') { el.appendChild(document.createTextNode(' ')); return; }
+    const sp = document.createElement('span');
+    sp.className = 'wv'; sp.style.setProperty('--i', i); sp.textContent = ch;
+    el.appendChild(sp);
+  });
+}
+
 function openReward() {
   if (busy || !wallet.pending) return;
   const rw = wallet.pending.reward, tier = TIERS[rw.k];
   $('bigCap').style.setProperty('--c', COLORS[wallet.pending.c]);
   $('prize').style.setProperty('--tc', tier.color);
   $('prize').style.setProperty('--glow', tier.glow);
-  $('rk').textContent = '抽到 · ' + tier.label;
-  $('rt').textContent = rw.name;
-  $('rd').textContent = rw.desc;
+  $('prize').classList.toggle('rb', rw.k === 'bonus');
+  const fancy = rw.k === 'bonus';
+  setText($('rk'), '抽到 · ' + tier.label, fancy);
+  setText($('rt'), rw.name, fancy);
+  setText($('rd'), rw.desc, fancy);
   $('rd').hidden = !rw.desc;
   $('rerr').hidden = true;
   $('collect').disabled = false;
@@ -804,7 +837,7 @@ async function collect() {
   btn.disabled = true;
   const prev = wallet;
   const rec = { t: prev.pending.t || Date.now(), k: prev.pending.reward.k, n: prev.pending.reward.name };
-  wallet = { ...prev, pending: null, history: prev.history.concat(rec).slice(-KEEP) };
+  wallet = { ...prev, pending: null, tokens: prev.tokens + (rec.k === 'bonus' ? 1 : 0), history: prev.history.concat(rec).slice(-KEEP) };
   try { await save(); }
   catch (e) { wallet = prev; btn.disabled = false; $('rerr').hidden = false; return; }
   $('ov').hidden = true;
