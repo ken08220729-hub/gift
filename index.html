@@ -114,6 +114,7 @@ input:focus{outline:none;border-color:var(--fg)}
 .btn.rb{background:linear-gradient(90deg,#ff7a7a,#ffc65c,#6fe3a8,#62b4ff,#b88cff);color:#111}
 .ask{gap:10px}
 .ask .btn{width:100%}
+.over{margin:0;width:100%;padding:14px;border:2px dashed var(--muted);border-radius:14px;text-align:center;font-size:1.1rem;font-weight:800;letter-spacing:.2em;color:var(--muted)}
 .mys{margin:-8px 0 0;padding:3px 12px;border-radius:999px;background:#14202b;color:#ffd23f;font-size:.78rem;font-weight:700;letter-spacing:.04em}
 .btn:disabled{opacity:.55;cursor:default}
 
@@ -149,6 +150,12 @@ input:focus{outline:none;border-color:var(--fg)}
 .reward h2{margin:0;font-size:1.6rem;font-weight:900;line-height:1.3;text-wrap:balance;overflow-wrap:anywhere;color:var(--tc);text-shadow:-2px -2px 0 #000,0 -2px 0 #000,2px -2px 0 #000,-2px 0 0 #000,2px 0 0 #000,-2px 2px 0 #000,0 2px 0 #000,2px 2px 0 #000,0 0 18px var(--glow)}
 .desc{margin:0;color:var(--muted);overflow-wrap:anywhere}
 .rerr{margin:0;color:var(--danger);font-weight:500}
+.save{width:min(100%,380px);max-height:calc(100svh - 32px);overflow-y:auto;gap:10px}
+.save h2{margin:0;font-size:1.25rem;font-weight:900}
+.save .btn{width:100%}
+.save textarea{width:100%;min-height:104px;padding:10px 12px;border:1.5px solid var(--line);border-radius:12px;background:var(--bg);color:var(--fg);font:inherit;font-size:.8rem;line-height:1.4;word-break:break-all;resize:none;user-select:text;-webkit-user-select:text}
+.smsg{margin:0;min-height:1.3em;font-size:.9rem;font-weight:500;color:var(--muted)}
+.smsg.err{color:var(--danger)}
 .reward .btn{margin-top:8px;width:100%}
 
 /* history popup */
@@ -209,7 +216,8 @@ input:focus{outline:none;border-color:var(--fg)}
     </div>
   </div>
 
-  <p class="mys">★有兩組神秘兌換碼<span id="mysLeft"></span></p>
+  <p class="mys" id="mys">★有兩組神秘兌換碼<span id="mysLeft"></span></p>
+  <p class="over" id="over" hidden>已結束</p>
 </div>
 
 <div class="overlay" id="ov" hidden role="dialog" aria-modal="true" aria-labelledby="rt">
@@ -245,7 +253,20 @@ input:focus{outline:none;border-color:var(--fg)}
       <span id="hpage"></span>
       <button class="btn ghost" id="hnext" type="button">下一頁</button>
     </div>
+    <button class="btn ghost" id="sbtn" type="button">備份／搬移存檔</button>
     <button class="btn" id="hclose" type="button">關閉</button>
+  </div>
+</div>
+
+<div class="overlay" id="sov" hidden role="dialog" aria-modal="true" aria-labelledby="st">
+  <div class="sheet save">
+    <h2 id="st">備份／搬移存檔</h2>
+    <p class="desc">換網址、換手機或清除瀏覽資料，存檔都會不見。先在舊的地方按「複製存檔」，到新的地方貼在下面，再按「匯入存檔」。</p>
+    <textarea id="scode" spellcheck="false" autocomplete="off" aria-label="存檔碼" placeholder="要匯入時，把存檔碼貼在這裡"></textarea>
+    <button class="btn" id="scopy" type="button">複製存檔</button>
+    <button class="btn ghost" id="simport" type="button">匯入存檔（會覆蓋目前的存檔）</button>
+    <p class="smsg" id="smsg" role="status"></p>
+    <button class="btn ghost" id="sclose" type="button">關閉</button>
   </div>
 </div>
 
@@ -258,7 +279,6 @@ const $ = id => document.getElementById(id);
 const SALT = 'gacha-v1|';
 const SHAKE_MS = 2500;
 const PAGE = 5, KEEP = 300; // 抽獎記錄：一頁 5 筆，由舊到新排列（第 1 頁是第 1～5 抽），最多保留最近 300 筆
-const PITY = 30; // 只有一次：用一般代幣抽的第 30 抽，如果前面用一般代幣都沒中過頭獎或特獎，這一抽必定出頭獎或特獎（特殊代幣不算；不在畫面顯示）
 // 兌換碼以雜湊存放，頁面原始碼看不到明碼；輸入時一律轉小寫比對，所以大小寫都通用（新增兌換碼請用小寫算雜湊）。unlimited:true 的可重複使用，其餘每組只能用一次。
 const CODES = {
   '598bbd91d53136e6dc57faf811b097900e66dace89948e52346ebec2ff1ae866': { tokens: 10, unlimited: true },
@@ -302,7 +322,8 @@ const CODES = {
 const TIERS = {
   jackpot: { label: '頭獎', color: '#ffd45c', glow: 'rgba(255,200,61,.7)' },
   special: { label: '特獎', color: '#c9a0ff', glow: 'rgba(167,106,255,.65)' },
-  second: { label: '二獎', color: '#6db4ff', glow: 'rgba(80,150,255,.6)' },
+  second: { label: '二獎', // 已經沒有二獎、普獎了，留著是為了舊存檔的抽獎記錄還能顯示
+    color: '#6db4ff', glow: 'rgba(80,150,255,.6)' },
   common: { label: '普獎', color: '#ffffff', glow: 'rgba(255,255,255,.55)' },
   bonus: { label: '特殊獎勵', color: '#ffffff', glow: 'rgba(255,255,255,.55)' } // 畫面上改用飄動的彩光
 };
@@ -311,24 +332,8 @@ const BONUS = { k: 'bonus', name: '繼光香香雞免費兌換券' };
 const PRIZES = [
   { k: 'jackpot', n: 1, name: '18000購物金' },
   { k: 'special', n: 1, name: '任選3個化妝品' },
-  { k: 'special', n: 1, name: '史努比大禮包' },
-  { k: 'special', n: 1, name: '海底撈' },
-  { k: 'special', n: 1, name: '六福村史努比一日遊', desc: '包費用' },
-  { k: 'second', n: 5, name: '史努比娃娃' },
-  { k: 'second', n: 5, name: '1000元吃飯券' },
-  { k: 'second', n: 5, name: '500元吃飯券×2' },
-  { k: 'second', n: 5, name: '1500元內化妝品自由搭配' },
-  { k: 'second', n: 5, name: '衣服任選一件' },
-  { k: 'common', n: 2, name: '手寫卡片' },
-  { k: 'common', n: 5, name: '賴貼圖任選一個' },
-  { k: 'common', n: 10, name: '精選零食×2' },
-  { k: 'common', n: 10, name: '親一下' },
-  { k: 'common', n: 10, name: '小火鍋券' },
-  { k: 'common', n: 5, name: '命令券', desc: '有效範圍內，不能花費金錢' },
-  { k: 'common', n: 10, name: '史努比小週邊' },
-  { k: 'common', n: 5, name: '花花' },
-  { k: 'common', n: 3, name: '800以內衣服' },
-  { k: 'common', n: 10, name: '100塊' }
+  { k: 'special', n: 1, name: '衣服大採購', desc: '任選3件衣服' },
+  { k: 'special', n: 1, name: '海底撈' }
 ];
 const TOP_RATE = 0.01; // 每抽一次，頭獎和每一個特獎各自固定 1%，不會因為獎池變少而變高
 const SPECIAL_RATE = 0.03; // 使用特殊代幣時，頭獎和每一個特獎各自固定 3%
@@ -484,7 +489,7 @@ function run() { if (!rafId) { last = performance.now(); rafId = requestAnimatio
 /* ===== 儲存（db：每人一份錢包、全站共用的已兌換紀錄） ===== */
 const LS = 'gacha-wallet-v1', LSP = 'gacha-pool-v1', LSU = 'gacha-used-v1';
 let db = null, uid = null, walletRef = null, poolRef = null;
-let wallet = { tokens: 0, special: 0, seen: false, pending: null, history: [], n: 0, hit: false, bonusGot: false, giftGot: false };
+let wallet = { tokens: 0, special: 0, seen: false, pending: null, history: [], bonusGot: false, giftGot: false, welcomeGot: false, fin: false };
 let ready = false, busy = false, redeeming = false;
 
 const norm = d => {
@@ -497,11 +502,10 @@ const norm = d => {
     seen: !!d.seen || +d.special > 0, // 領過特殊代幣，右上角就會一直顯示特殊代幣的框
     pending: ok ? p : null,
     history,
-    // 保底用：一般代幣已抽幾次、其中有沒有中過頭獎／特獎；舊存檔沒有這兩個欄位，就先用抽獎記錄估算
-    n: Number.isFinite(d.n) ? Math.min(PITY, Math.max(0, d.n)) : Math.min(PITY, history.length),
-    hit: typeof d.hit === 'boolean' ? d.hit : history.some(r => r.k === 'jackpot' || r.k === 'special'),
     bonusGot: d.bonusGot === true, // 每位玩家的下一抽一定是特殊獎勵，領過就不再出現
-    giftGot: d.giftGot === true // 右上角的禮物盒，每位玩家點一次領 1 個代幣
+    giftGot: d.giftGot === true, // 右上角的禮物盒，每位玩家點一次領 1 個代幣
+    welcomeGot: d.welcomeGot === true, // 更新後第一次打開網頁，送 1 個代幣（每位玩家一次）
+    fin: d.fin === true // 已經抽過最後的獎品，扭蛋機關閉
   };
 };
 
@@ -536,8 +540,10 @@ async function save() {
 /*POOL*/
 // 機內獎池：每種獎品剩幾個（machine/pool，全站共用）；沒有連線時只存在這台裝置。
 const fullStock = () => PRIZES.map(p => p.n);
-const stockOf = d => d && Array.isArray(d.stock) && d.stock.length === PRIZES.length
-  ? d.stock.map((v, i) => Math.min(PRIZES[i].n, Math.max(0, +v || 0))) : fullStock();
+// 舊版獎品表比較長，但前 4 項（頭獎＋3 個特獎）的順序沒變，所以舊存檔只取前 4 項
+const okStock = a => Array.isArray(a) && a.length >= PRIZES.length;
+const stockOf = d => d && okStock(d.stock)
+  ? d.stock.slice(0, PRIZES.length).map((v, i) => Math.min(PRIZES[i].n, Math.max(0, +v || 0))) : fullStock();
 
 let memStock = null;
 const localLoad = () => {
@@ -548,8 +554,7 @@ const localSave = () => { try { localStorage.setItem(LSP, JSON.stringify({ stock
 
 // 抽一個獎品：頭獎和每個特獎各佔固定的 1% 區段，擲到的那個已經被抽走就當作沒中；
 // 其餘機率從普通獎池（二獎＋普獎）依剩餘數量抽。普通獎池抽完時，剩下的頭獎、特獎一定會被抽出來。
-function pickPrize(st, rate = TOP_RATE, force = false) {
-  if (force) { const tops = TOP_IDS.filter(i => st[i] > 0); if (tops.length) return tops[Math.floor(Math.random() * tops.length)]; }
+function pickPrize(st, rate = TOP_RATE) {
   const slot = Math.floor(Math.random() / rate);
   if (slot < TOP_IDS.length && st[TOP_IDS[slot]] > 0) return TOP_IDS[slot];
   let pool = PRIZES.map((p, i) => i).filter(i => st[i] > 0 && !TOP_IDS.includes(i));
@@ -583,7 +588,7 @@ async function poolEdit(fn) {
     return r;
   } catch (e) { return { err: 'error' }; }
 }
-const poolTake = (special, force) => poolEdit(st => { const i = pickPrize(st, special ? SPECIAL_RATE : TOP_RATE, force); if (i < 0) return { err: 'empty' }; st[i] -= 1; return { i }; });
+const poolTake = special => poolEdit(st => { const i = pickPrize(st, special ? SPECIAL_RATE : TOP_RATE); if (i < 0) return { err: 'empty' }; st[i] -= 1; return { i }; });
 const poolReturn = i => poolEdit(st => { st[i] = Math.min(PRIZES[i].n, st[i] + 1); return {}; });
 /*ENDPOOL*/
 
@@ -665,9 +670,12 @@ function sha(str) {
 const machine = $('machine'), trayCap = $('trayCap'), input = $('code');
 const say = (t, kind) => { const m = $('msg'); m.textContent = t; m.dataset.kind = kind || ''; };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const render = () => { $('tokens').textContent = wallet.tokens; $('spN').textContent = wallet.special; $('spBox').hidden = !wallet.seen; document.body.classList.toggle('sp', wallet.seen); $('gift').hidden = !ready || wallet.giftGot; };
-const updateLeft = () => { $('leftN').textContent = balls.length; };
-const hint = () => say(balls.length < 1 ? '扭蛋機已經空了' : wallet.tokens > 0 || wallet.special > 0 ? '點擊扭蛋機抽一次，每次消耗 1 個代幣' : '還沒有代幣，請先在下方輸入兌換碼', balls.length < 1 ? 'warn' : '');
+const isOver = () => balls.length < 1 || (wallet.fin && !wallet.pending); // 扭蛋抽完，或已經抽過最後的獎品
+const render = () => { $('tokens').textContent = wallet.tokens; $('spN').textContent = wallet.special; $('spBox').hidden = !wallet.seen; document.body.classList.toggle('sp', wallet.seen); $('gift').hidden = !ready || wallet.giftGot;
+  const over = ready && isOver(); // 扭蛋機關閉：關閉兌換碼，改顯示「已結束」
+  $('redeem').hidden = over; $('mys').hidden = over; $('over').hidden = !over; };
+const updateLeft = () => { $('leftN').textContent = balls.length; render(); };
+const hint = () => say(isOver() ? '已結束' : wallet.tokens > 0 || wallet.special > 0 ? '點擊扭蛋機抽一次，每次消耗 1 個代幣' : '還沒有代幣，請先在下方輸入兌換碼', isOver() ? 'warn' : '');
 const nudge = el => { el.classList.remove('nudge'); void el.offsetWidth; el.classList.add('nudge'); setTimeout(() => el.classList.remove('nudge'), 450); };
 
 /*HIST*/
@@ -729,7 +737,7 @@ async function pull() {
   if (!ready || busy) return;
   if (wallet.pending) { say('先打開掉出來的扭蛋吧', 'warn'); nudge(trayCap); return; }
   const bonus = !wallet.bonusGot;
-  if (balls.length < 1 && !bonus) { say('扭蛋機已經空了', 'warn'); return; }
+  if (balls.length < 1 || wallet.fin) { say('已結束', 'warn'); return; }
   if (wallet.tokens < 1 && wallet.special < 1) { say('沒有代幣了，請先在下方輸入兌換碼', 'warn'); nudge(input); return; }
   busy = true;
   let useSpecial = false;
@@ -738,20 +746,20 @@ async function pull() {
     if (!pick) { busy = false; return; }
     useSpecial = pick === 'special';
   }
-  const prevN = wallet.n, prevHit = wallet.hit, before = balls.length;
-  const taken = bonus ? { bonus: true } : await poolTake(useSpecial, !useSpecial && prevN === PITY - 1 && !prevHit);
+  const before = balls.length;
+  const taken = bonus ? { bonus: true } : await poolTake(useSpecial);
   if (taken.err) {
     busy = false;
-    if (taken.err === 'empty') { fitBalls(0); draw(); updateLeft(); say('扭蛋機已經空了', 'warn'); }
+    if (taken.err === 'empty') { fitBalls(0); draw(); updateLeft(); say('已結束', 'warn'); }
     else if (taken.err === 'busy') say('有人正在抽，請再點一次', 'warn');
     else say('無法連上扭蛋機，請再試一次', 'err');
     return;
   }
-  if (bonus) fitBalls(Math.max(1, before)); else fitBalls(taken.left + 1);
+  if (!bonus) fitBalls(taken.left + 1);
   const color = Math.floor(Math.random() * COLORS.length);
   if (useSpecial) wallet.special -= 1; else wallet.tokens -= 1;
-  if (bonus) wallet.bonusGot = true; // 特殊獎勵不算進保底的抽數
-  else if (!useSpecial) { wallet.n = Math.min(PITY, prevN + 1); wallet.hit = prevHit || TOP_IDS.includes(taken.i); }
+  if (bonus) wallet.bonusGot = true; // 特殊獎勵不算正式的一抽
+  else wallet.fin = true; /*FIN*/
   const prize = bonus ? BONUS : PRIZES[taken.i];
   wallet.pending = { c: color, t: Date.now(), reward: { k: prize.k, name: prize.name, desc: prize.desc || '' } };
   render();
@@ -768,7 +776,7 @@ async function pull() {
   machine.classList.remove('shaking');
   if (failed) {
     if (useSpecial) wallet.special += 1; else wallet.tokens += 1;
-    wallet.n = prevN; wallet.hit = prevHit; wallet.pending = null;
+    wallet.fin = false; wallet.pending = null;
     if (bonus) { wallet.bonusGot = false; fitBalls(before); } else await poolReturn(taken.i);
     render();
     updateLeft();
@@ -868,11 +876,46 @@ $('hclose').addEventListener('click', () => { $('hov').hidden = true; });
 $('hov').addEventListener('click', e => { if (e.target === $('hov')) $('hov').hidden = true; });
 $('hprev').addEventListener('click', () => { hpage -= 1; renderHistory(); });
 $('hnext').addEventListener('click', () => { hpage += 1; renderHistory(); });
+// 備份／搬移存檔（只有存在瀏覽器裡的版本才需要）：把代幣、抽獎記錄、機內扭蛋、用過的兌換碼打包成一串文字
+const SAVE_TAG = 'GACHA1:';
+const smsg = (text, err) => { $('smsg').textContent = text; $('smsg').classList.toggle('err', !!err); };
+const packSave = () => SAVE_TAG + btoa(unescape(encodeURIComponent(JSON.stringify({ w: wallet, p: localLoad(), u: usedLocal() }))));
+function unpackSave(text) {
+  const raw = text.replace(/\s+/g, '');
+  if (!raw.startsWith(SAVE_TAG)) throw new Error('這不是存檔碼');
+  const d = JSON.parse(decodeURIComponent(escape(atob(raw.slice(SAVE_TAG.length)))));
+  if (!d || typeof d.w !== 'object' || !d.w || !Array.isArray(d.w.history) || !okStock(d.p)
+    || !Array.isArray(d.u) || !d.u.every(h => /^[0-9a-f]{64}$/.test(h))) throw new Error('存檔碼不完整');
+  return d;
+}
+let confirmImport = false;
+const resetImport = () => { confirmImport = false; $('simport').textContent = '匯入存檔（會覆蓋目前的存檔）'; };
+$('sbtn').addEventListener('click', () => {
+  $('hov').hidden = true; resetImport(); smsg('');
+  $('scode').value = packSave();
+  $('sov').hidden = false;
+});
+$('scopy').addEventListener('click', async () => {
+  const box = $('scode'); box.value = packSave(); box.select(); resetImport();
+  try { await navigator.clipboard.writeText(box.value); smsg('已複製，到新的地方貼上就能匯入'); }
+  catch (e) { smsg('無法自動複製，請長按上面的文字，選「全選」再「複製」', true); }
+});
+$('simport').addEventListener('click', () => {
+  let d;
+  try { d = unpackSave($('scode').value); } catch (e) { resetImport(); smsg(e.message === '這不是存檔碼' || e.message === '存檔碼不完整' ? e.message : '存檔碼讀不出來，請確認有整串複製', true); return; }
+  if (!confirmImport) { confirmImport = true; $('simport').textContent = '再按一次，確定覆蓋目前的存檔'; smsg('這會用貼上的存檔取代現在這個瀏覽器裡的存檔'); return; }
+  try {
+    localStorage.setItem(LS, JSON.stringify(d.w)); localStorage.setItem(LSP, JSON.stringify({ stock: d.p })); localStorage.setItem(LSU, JSON.stringify(d.u));
+  } catch (e) { resetImport(); smsg('這個瀏覽器不讓網頁存檔，無法匯入', true); return; }
+  location.reload();
+});
+$('sclose').addEventListener('click', () => { $('sov').hidden = true; });
+$('sov').addEventListener('click', e => { if (e.target === $('sov')) $('sov').hidden = true; });
 $('tsp').addEventListener('click', () => answer('special'));
 $('tno').addEventListener('click', () => answer('normal'));
 $('tcancel').addEventListener('click', () => answer(null));
 $('tov').addEventListener('click', e => { if (e.target === $('tov')) answer(null); });
-document.addEventListener('keydown', e => { if (e.key === 'Escape') { $('hov').hidden = true; answer(null); } });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { $('hov').hidden = true; $('sov').hidden = true; answer(null); } });
 // 不用 <form>：有些預覽環境會擋掉表單送出，按鈕就會沒反應。
 async function submitCode() {
   if (!ready || redeeming) return;
@@ -892,7 +935,9 @@ render();
   await connect();
   const [w, left] = await Promise.all([loadWallet(), poolRead().catch(() => null)]);
   if (!w || left === null) { say('無法讀取資料，請重新整理頁面再試', 'err'); return; }
-  wallet = w; ready = true; render(); updateMys();
+  wallet = w; ready = true;
+  if (!wallet.welcomeGot) { wallet = { ...wallet, tokens: wallet.tokens + 1, welcomeGot: true }; save().catch(() => {}); } // 更新後第一次打開，送 1 個代幣
+  $('sbtn').hidden = !!db; render(); updateMys();
   if (left !== balls.length) {
     fitBalls(left);
     for (let i = 0; i < 300; i++) step(1 / 180, 0);
